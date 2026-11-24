@@ -11,6 +11,7 @@ from torch import Tensor
 from cs336_basics.softmax import softmax
 from cs336_basics.attention import cross_attention
 from cs336_basics.attention import MultiHeadSelfAttention
+from cs336_basics.attention import RotaryPositionalEmbedding
 
 
 def run_linear(
@@ -190,7 +191,19 @@ def run_multihead_self_attention_with_rope(
         Float[Tensor, " ... sequence_length d_model"]: Tensor with the output of running your optimized, batched multi-headed attention
         implementation with the given QKV projection weights and input features.
     """
-    raise NotImplementedError
+    rope = RotaryPositionalEmbedding(
+        theta, d_model // num_heads, max_seq_len, device=in_features.device
+    )
+    module = MultiHeadSelfAttention(d_model, num_heads, rope=rope).to(
+        device=in_features.device, dtype=in_features.dtype
+    )
+    module.load_state_dict({
+        "W_Q": q_proj_weight,
+        "W_K": k_proj_weight,
+        "W_V": v_proj_weight,
+        "W_O": o_proj_weight,
+    })
+    return module(in_features, token_positions=token_positions)
 
 
 def run_rope(
@@ -212,7 +225,10 @@ def run_rope(
     Returns:
         Float[Tensor, " ... sequence_length d_k"]: Tensor with RoPEd input.
     """
-    raise NotImplementedError
+    module = RotaryPositionalEmbedding(
+        theta, d_k, max_seq_len, device=in_query_or_key.device
+    )
+    return module(in_query_or_key, token_positions)
 
 
 def run_transformer_block(
