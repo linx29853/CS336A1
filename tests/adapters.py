@@ -12,6 +12,10 @@ from cs336_basics.softmax import softmax
 from cs336_basics.attention import cross_attention
 from cs336_basics.attention import MultiHeadSelfAttention
 from cs336_basics.attention import RotaryPositionalEmbedding
+from cs336_basics.rmsnorm import RMSNorm
+from cs336_basics.feedforward import SwiGLU, silu
+from cs336_basics.transformer import TransformerBlock, TransformerLM
+from cs336_basics.layers import Embedding, Linear
 
 
 def run_linear(
@@ -32,8 +36,9 @@ def run_linear(
     Returns:
         Float[Tensor, "... d_out"]: The transformed output of your linear module.
     """
-
-    raise NotImplementedError
+    module = Linear(d_in, d_out, device=in_features.device, dtype=weights.dtype)
+    module.load_state_dict({"weight": weights})
+    return module(in_features)
 
 
 def run_embedding(
@@ -54,8 +59,9 @@ def run_embedding(
     Returns:
         Float[Tensor, "... d_model"]: Batch of embeddings returned by your Embedding layer.
     """
-
-    raise NotImplementedError
+    module = Embedding(vocab_size, d_model, device=weights.device, dtype=weights.dtype)
+    module.load_state_dict({"weight": weights})
+    return module(token_ids)
 
 
 def run_swiglu(
@@ -80,14 +86,15 @@ def run_swiglu(
     Returns:
         Float[Tensor, "... d_model"]: Output embeddings of the same shape as the input embeddings.
     """
-    # Example:
-    # If your state dict keys match, you can use `load_state_dict()`
-    # swiglu.load_state_dict(weights)
-    # You can also manually assign the weights
-    # swiglu.w1.weight.data = w1_weight
-    # swiglu.w2.weight.data = w2_weight
-    # swiglu.w3.weight.data = w3_weight
-    raise NotImplementedError
+    module = SwiGLU(
+        d_model, d_ff, device=in_features.device, dtype=in_features.dtype
+    )
+    module.load_state_dict({
+        "W_1": w1_weight,
+        "W_2": w2_weight,
+        "W_3": w3_weight,
+    })
+    return module(in_features)
 
 
 def run_scaled_dot_product_attention(
@@ -301,7 +308,21 @@ def run_transformer_block(
         Float[Tensor, "batch sequence_length d_model"] Tensor with the output of
         running the Transformer block on the input features while using RoPE.
     """
-    raise NotImplementedError
+    module = TransformerBlock(d_model, num_heads, d_ff, max_seq_len, theta).to(
+        device=in_features.device, dtype=in_features.dtype
+    )
+    module.load_state_dict({
+        "ln1.weight": weights["ln1.weight"],
+        "attn.W_Q": weights["attn.q_proj.weight"],
+        "attn.W_K": weights["attn.k_proj.weight"],
+        "attn.W_V": weights["attn.v_proj.weight"],
+        "attn.W_O": weights["attn.output_proj.weight"],
+        "ln2.weight": weights["ln2.weight"],
+        "ffn.W_1": weights["ffn.w1.weight"],
+        "ffn.W_2": weights["ffn.w2.weight"],
+        "ffn.W_3": weights["ffn.w3.weight"],
+    })
+    return module(in_features)
 
 
 def run_transformer_lm(
@@ -383,7 +404,25 @@ def run_transformer_lm(
         Float[Tensor, "batch_size sequence_length vocab_size"]: Tensor with the predicted unnormalized
         next-word distribution for each token.
     """
-    raise NotImplementedError
+    module = TransformerLM(
+        vocab_size, context_length, d_model, num_layers, num_heads, d_ff, rope_theta
+    ).to(device=in_indices.device, dtype=weights["token_embeddings.weight"].dtype)
+    mapping = {
+        "attn.q_proj.weight": "attn.W_Q",
+        "attn.k_proj.weight": "attn.W_K",
+        "attn.v_proj.weight": "attn.W_V",
+        "attn.output_proj.weight": "attn.W_O",
+        "ffn.w1.weight": "ffn.W_1",
+        "ffn.w2.weight": "ffn.W_2",
+        "ffn.w3.weight": "ffn.W_3",
+    }
+    state = {}
+    for name, value in weights.items():
+        for reference, local in mapping.items():
+            name = name.replace(reference, local)
+        state[name] = value
+    module.load_state_dict(state)
+    return module(in_indices)
 
 
 def run_rmsnorm(
@@ -406,7 +445,11 @@ def run_rmsnorm(
         Float[Tensor,"... d_model"]: Tensor of with the same shape as `in_features` with the output of running
         RMSNorm of the `in_features`.
     """
-    raise NotImplementedError
+    module = RMSNorm(
+        d_model, eps, device=in_features.device, dtype=weights.dtype
+    )
+    module.load_state_dict({"weight": weights})
+    return module(in_features)
 
 
 def run_silu(in_features: Float[Tensor, " ..."]) -> Float[Tensor, " ..."]:
@@ -420,7 +463,7 @@ def run_silu(in_features: Float[Tensor, " ..."]) -> Float[Tensor, " ..."]:
         Float[Tensor,"..."]: of with the same shape as `in_features` with the output of applying
         SiLU to each element.
     """
-    raise NotImplementedError
+    return silu(in_features)
 
 
 def run_get_batch(

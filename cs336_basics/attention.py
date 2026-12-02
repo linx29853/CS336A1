@@ -115,13 +115,13 @@ class MultiHeadSelfAttention(nn.Module):
                     seq_len, device=x.device
                 )
 
-            q = self.rope(q, position_ids=token_positions)
-            k = self.rope(k, position_ids=token_positions)
+            rope_positions = token_positions.unsqueeze(-2)
+            q = self.rope(q, position_ids=rope_positions)
+            k = self.rope(k, position_ids=rope_positions)
 
         attention_output = cross_attention(q, k, v, mask)
         attention_output = attention_output.transpose(-3, -2).contiguous().view(*batch_shape, seq_len, self.d_model)
         output = torch.matmul(attention_output, self.W_O.T)
         return output
-
 
 
